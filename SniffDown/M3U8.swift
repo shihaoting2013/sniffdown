@@ -345,20 +345,24 @@ final class M3U8Downloader {
 enum AES128 {
     static func decrypt(data: Data, key: Data, iv: Data) throws -> Data {
         guard key.count == kCCKeySizeAES128 else { throw M3U8Error.decryptFailed }
-        var out = Data(count: data.count + kCCBlockSizeAES128)
+        let inputCount = data.count
+        let keyCount = key.count
+        let outCount = inputCount + kCCBlockSizeAES128
+        var out = Data(count: outCount)
         var moved = 0
-        let status = out.withUnsafeMutableBytes { outBytes -> CCCryptorStatus in
-            guard let outPtr = outBytes.baseAddress else { return CCCryptorStatus(kCCMemoryFailure) }
-            return data.withUnsafeBytes { inBytes -> CCCryptorStatus in
-                key.withUnsafeBytes { keyBytes -> CCCryptorStatus in
-                    iv.withUnsafeBytes { ivBytes -> CCCryptorStatus in
+
+        let status: CCCryptorStatus = out.withUnsafeMutableBytes { rawOut -> CCCryptorStatus in
+            guard let outPtr = rawOut.baseAddress else { return CCCryptorStatus(kCCMemoryFailure) }
+            return data.withUnsafeBytes { rawIn -> CCCryptorStatus in
+                key.withUnsafeBytes { rawKey -> CCCryptorStatus in
+                    iv.withUnsafeBytes { rawIV -> CCCryptorStatus in
                         CCCrypt(CCOperation(kCCDecrypt),
                                 CCAlgorithm(kCCAlgorithmAES),
                                 CCOptions(kCCOptionPKCS7Padding),
-                                keyBytes.baseAddress, key.count,
-                                ivBytes.baseAddress,
-                                inBytes.baseAddress, data.count,
-                                outPtr, out.count,
+                                rawKey.baseAddress, keyCount,
+                                rawIV.baseAddress,
+                                rawIn.baseAddress, inputCount,
+                                outPtr, outCount,
                                 &moved)
                     }
                 }
