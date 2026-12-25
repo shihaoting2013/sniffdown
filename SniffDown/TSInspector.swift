@@ -75,7 +75,7 @@ enum TSInspector {
             while index + 188 <= bytes.count {
                 let (pid, payload, pusi) = pidAndPayload(index)
                 if pid == pmtPID && pusi && payload.count > 12 {
-                    var q = 1 + Int(payload[0])
+                    let q = 1 + Int(payload[0])
                     guard q + 12 < payload.count, payload[q] == 0x02 else { index += 188; continue }
                     let sectionLength = (Int(payload[q + 1] & 0x0F) << 8) | Int(payload[q + 2])
                     let end = min(payload.count, q + 3 + sectionLength - 4)
@@ -97,7 +97,7 @@ enum TSInspector {
         var hasSPS = false
         var i = 0
         while i + 4 < min(bytes.count, 400 * 1024) {
-            if bytes[i] == 0, bytes[i + 1] == 0, bytes[i + 2] == 1, bytes[i + 3] & 0x1F == 7 {
+            if bytes[i] == 0, bytes[i + 1] == 0, bytes[i + 2] == 1, (bytes[i + 3] & 0x1F) == 7 {
                 hasSPS = true
                 break
             }
