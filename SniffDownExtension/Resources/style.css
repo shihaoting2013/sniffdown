@@ -1,0 +1,31 @@
+:root { color-scheme: light dark; }
+body {
+  margin: 0; padding: 12px; width: 340px;
+  font: 14px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif;
+  background: #fff; color: #111;
+}
+@media (prefers-color-scheme: dark) {
+  body { background: #1c1c1e; color: #f2f2f7; }
+  .item { background: #2c2c2e; }
+  .hint, .tip { color: #9b9ba1; }
+}
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.title { font-weight: 600; font-size: 16px; }
+button {
+  border: 0; border-radius: 8px; padding: 6px 10px;
+  background: #0a84ff; color: #fff; font-size: 13px;
+}
+button.ghost { background: rgba(120,120,128,.18); color: inherit; }
+.hint, .tip { font-size: 12px; color: #6b6b70; }
+.list { list-style: none; margin: 8px 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.item {
+  background: #f2f2f7; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px;
+}
+.item .url { font-size: 12px; word-break: break-all; margin-bottom: 6px; }
+.badge {
+  display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px;
+  background: rgba(10,132,255,.15); color: #0a84ff; margin-right: 6px;
+}
+.row { display: flex; gap: 8px; }
+.row button { flex: 1; }
+footer { border-top: 1px solid rgba(120,120,128,.2); padding-top: 8px; }
