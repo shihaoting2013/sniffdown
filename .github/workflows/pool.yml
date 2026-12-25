@@ -1,0 +1,12 @@
+name: pool-test
+on:
+  workflow_dispatch:
+jobs:
+  arm:
+    runs-on: macos-15-arm64
+    steps:
+      - run: sw_vers
+  intel:
+    runs-on: macos-15
+    steps:
+      - run: sw_vers
