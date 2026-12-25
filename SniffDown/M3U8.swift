@@ -229,6 +229,8 @@ final class M3U8Downloader {
             mapFile = nil
         }
 
+        let finalKey = keyData
+        let finalIV = ivData
         let total = Int64(playlist.segments.count)
         let counter = Counter()
         var files: [URL] = Array(repeating: URL(fileURLWithPath: "/dev/null"), count: playlist.segments.count)
@@ -243,7 +245,7 @@ final class M3U8Downloader {
                 guard let (index, segment) = iterator.next() else { return }
                 inFlight += 1
                 group.addTask {
-                    let data = try await self.downloadSegment(segment.url, key: keyData, iv: ivData)
+                    let data = try await self.downloadSegment(segment.url, key: finalKey, iv: finalIV)
                     let file = dir.appendingPathComponent(String(format: "seg-%05d.bin", index))
                     try data.write(to: file)
                     return (index, file, Int64(data.count))
