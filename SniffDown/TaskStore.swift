@@ -229,7 +229,8 @@ final class TaskStore: ObservableObject {
                 self.complete(task, notifyOn: notifyOn)
             } catch {
                 let cancelled = (error is CancellationError)
-                let message = error.localizedDescription + (diag.isEmpty ? "" : "\n诊断：" + diag)
+                let shortURL = task.urlString.count > 150 ? String(task.urlString.prefix(150)) + "…" : task.urlString
+                let message = error.localizedDescription + (diag.isEmpty ? "" : "\n诊断：" + diag) + "\n来源：" + shortURL
                 onMain {
                     task.state = cancelled ? .cancelled : .failed
                     task.note = message
@@ -268,7 +269,11 @@ final class TaskStore: ObservableObject {
         } else {
             size = Int64((try? result.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
-        return "\(result.isFMP4 ? "fMP4" : "TS") 分片\(result.segments.count) 首字节\(hex) 合计\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
+        var text = "\(result.isFMP4 ? "fMP4" : "TS") 分片\(result.segments.count) 首字节\(hex) 合计\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
+        if result.isFMP4 == false {
+            text += "\n" + TSInspector.describe(result.file)
+        }
+        return text
     }
 
     static func inferredReferer(for url: URL) -> String? {
