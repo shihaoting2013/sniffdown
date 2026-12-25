@@ -419,14 +419,14 @@ final class M3U8Downloader {
                 if let range, Int64(data.count) != range.length {
                     throw M3U8Error.exportFailed("分片长度不符 \(data.count)/\(range.length)")
                 }
-                var data = data
-                if looksLikeHTML(data) {
+                var payload = data
+                if looksLikeHTML(payload) {
                     throw M3U8Error.exportFailed("分片返回的是网页内容，通常是缺少 Referer 或需要登录（B 站等站点请从「网页」里嗅探后直接下载）")
                 }
                 if let key, let iv {
-                    data = try AES128.decrypt(data: data, key: key, iv: iv)
+                    payload = try AES128.decrypt(data: payload, key: key, iv: iv)
                 }
-                return data
+                return payload
             } catch {
                 lastError = error
                 try? await Task.sleep(nanoseconds: 400_000_000)
