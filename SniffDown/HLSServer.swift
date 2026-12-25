@@ -200,7 +200,13 @@ enum Exporter {
     static func export(assetURL: URL, output: URL, progress: ((Double) -> Void)? = nil) async throws {
         let asset = AVURLAsset(url: assetURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-        guard tracks.isEmpty == false else { throw M3U8Error.exportFailed("没有可用的视频轨") }
+        guard tracks.isEmpty == false else {
+            let audios = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+            if audios.isEmpty == false {
+                throw M3U8Error.exportFailed("这条链接只有音频，没有视频轨")
+            }
+            throw M3U8Error.exportFailed("没有可用的视频轨：分片可能不是有效视频（常见原因是缺少 Referer、链接已过期或需要登录）")
+        }
 
         var lastError = "未知错误"
         for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] {

@@ -311,6 +311,13 @@ final class M3U8Downloader {
         return M3U8Parser.parse(text: text, base: url)
     }
 
+    private func looksLikeHTML(_ data: Data) -> Bool {
+        let head = data.prefix(256)
+        guard var text = String(data: head, encoding: .utf8) else { return false }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return text.hasPrefix("<") || text.hasPrefix("<!doctype")
+    }
+
     private func fetch(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue(ua, forHTTPHeaderField: "User-Agent")
@@ -327,6 +334,9 @@ final class M3U8Downloader {
         for _ in 0...max(0, options.retries) {
             do {
                 var data = try await fetch(url)
+                if looksLikeHTML(data) {
+                    throw M3U8Error.exportFailed("分片返回的是网页内容，通常是缺少 Referer 或需要登录（B 站等站点请从「网页」里嗅探后直接下载）")
+                }
                 if let key, let iv {
                     data = try AES128.decrypt(data: data, key: key, iv: iv)
                 }

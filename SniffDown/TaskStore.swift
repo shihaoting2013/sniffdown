@@ -23,17 +23,19 @@ final class DownloadTask: ObservableObject, Identifiable {
     let urlString: String
     let kind: DownloadKind
     let keyData: Data?
+    let referer: String?
     @Published var state: TaskState = .queued
     @Published var progress: Double = 0
     @Published var speedText: String = ""
     @Published var note: String = ""
     @Published var outputPath: String?
 
-    init(title: String, urlString: String, kind: DownloadKind, keyData: Data? = nil) {
+    init(title: String, urlString: String, kind: DownloadKind, keyData: Data? = nil, referer: String? = nil) {
         self.title = title
         self.urlString = urlString
         self.kind = kind
         self.keyData = keyData
+        self.referer = referer
     }
 }
 
@@ -101,7 +103,7 @@ final class TaskStore: ObservableObject {
 
     // MARK: 任务
 
-    func add(urlString: String, kind: DownloadKind, autoStart: Bool = true, manualKey: Data? = nil) {
+    func add(urlString: String, kind: DownloadKind, autoStart: Bool = true, manualKey: Data? = nil, referer: String? = nil) {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
@@ -112,7 +114,7 @@ final class TaskStore: ObservableObject {
             return
         }
         let name = url.deletingPathExtension().lastPathComponent
-        let task = DownloadTask(title: name.isEmpty ? "video" : name, urlString: trimmed, kind: kind, keyData: manualKey)
+        let task = DownloadTask(title: name.isEmpty ? "video" : name, urlString: trimmed, kind: kind, keyData: manualKey, referer: referer)
         tasks.insert(task, at: 0)
         if autoStart { start(task) }
     }
@@ -137,7 +139,7 @@ final class TaskStore: ObservableObject {
                 }
                 let downloader = M3U8Downloader(
                     options: .init(connections: max(1, settings.connections), retries: max(0, settings.retries), manualKey: task.keyData),
-                    referer: nil)
+                    referer: task.referer)
                 let result = try await downloader.run(url: url, resolution: settings.resolution) { (done: Double, bytes: Int64) in
                     let speed = tracker.update(bytes: bytes)
                     let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -383,7 +385,7 @@ final class SpeedTracker {
 // MARK: - 直链文件下载（网页嗅探到的 mp4 等，多线程 Range 分段）
 
 extension TaskStore {
-    func downloadDirect(urlString: String) {
+    func downloadDirect(urlString: String, referer: String? = nil) {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallbackName = URL(string: trimmed)?.deletingPathExtension().lastPathComponent ?? "video"
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
@@ -395,13 +397,13 @@ extension TaskStore {
             return
         }
         let task = DownloadTask(title: fallbackName.isEmpty ? "video" : fallbackName,
-                                urlString: trimmed, kind: .mp4)
+                                urlString: trimmed, kind: .mp4, referer: referer)
         tasks.insert(task, at: 0)
         task.state = .running
         beginBackground(for: task)
         let notifyOn = settings.notifyEnabled
         let threads = max(1, settings.connections)
-        let downloader = ParallelFileDownloader(url: url, connections: threads)
+        let downloader = ParallelFileDownloader(url: url, connections: threads, referer: referer)
         let tracker = SpeedTracker()
         downloader.progressHandler = { [weak task] value, bytes in
             DispatchQueue.main.async {

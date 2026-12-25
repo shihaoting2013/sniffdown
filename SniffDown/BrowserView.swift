@@ -262,7 +262,7 @@ struct WebSniffView: View {
             .navigationTitle("网页嗅探")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showList) {
-                SniffedListSheet(items: model.found) { clear in
+                SniffedListSheet(items: model.found, referer: model.currentURL) { clear in
                     if clear { model.clear() }
                     showList = false
                 }
@@ -333,6 +333,7 @@ struct SniffedListSheet: View {
     @EnvironmentObject var store: TaskStore
     @Environment(\.dismiss) private var dismiss
     let items: [SniffedMedia]
+    let referer: String
     let onClose: (Bool) -> Void
 
     var body: some View {
@@ -358,18 +359,18 @@ struct SniffedListSheet: View {
                         HStack(spacing: 10) {
                             if item.kind == .hls {
                                 Button("下载为 MP4") {
-                                    store.add(urlString: item.url, kind: .mp4)
+                                    store.add(urlString: item.url, kind: .mp4, referer: referer)
                                     onClose(false)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 Button("下载为 TS") {
-                                    store.add(urlString: item.url, kind: .ts)
+                                    store.add(urlString: item.url, kind: .ts, referer: referer)
                                     onClose(false)
                                 }
                                 .buttonStyle(.bordered)
                             } else {
                                 Button("下载文件") {
-                                    store.downloadDirect(urlString: item.url)
+                                    store.downloadDirect(urlString: item.url, referer: referer)
                                     onClose(false)
                                 }
                                 .buttonStyle(.borderedProminent)
