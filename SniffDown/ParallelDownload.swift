@@ -69,7 +69,9 @@ final class ParallelFileDownloader: NSObject, URLSessionDownloadDelegate {
     }
 
     private func probe() async throws -> (Bool, Int64) {
-        let (_, response) = try await URLSession.shared.data(for: request("bytes=0-0"))
+        // 用流式请求只拿响应头：即使服务器忽略 Range 返回整包，也不会把整个文件读进内存
+        let (bytes, response) = try await URLSession.shared.bytes(for: request("bytes=0-0"))
+        _ = bytes
         guard let http = response as? HTTPURLResponse else { return (false, 0) }
         var total: Int64 = 0
         if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
