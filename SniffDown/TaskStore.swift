@@ -139,7 +139,7 @@ final class TaskStore: ObservableObject {
                 }
                 let downloader = M3U8Downloader(
                     options: .init(connections: max(1, settings.connections), retries: max(0, settings.retries), manualKey: task.keyData),
-                    referer: task.referer)
+                    referer: task.referer ?? TaskStore.inferredReferer(for: url))
                 let result = try await downloader.run(url: url, resolution: settings.resolution) { (done: Double, bytes: Int64) in
                     let speed = tracker.update(bytes: bytes)
                     let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -177,6 +177,7 @@ final class TaskStore: ObservableObject {
                 try await HLSBridge.export(videoFiles: files,
                                            durations: self.durations(segments: files.count, total: result.duration),
                                            initFile: result.mapFile,
+                                           isFMP4: result.isFMP4,
                                            to: temp) { value in
                     onMain { task.progress = max(task.progress, value) }
                 }
@@ -202,6 +203,18 @@ final class TaskStore: ObservableObject {
             }
         }
         running[task.id] = work
+    }
+
+    static func inferredReferer(for url: URL) -> String? {
+        guard let host = url.host?.lowercased() else { return nil }
+        if host.contains("bilivideo") || host.contains("hdslb") || host.contains("bilibili") {
+            return "https://www.bilibili.com/"
+        }
+        if host.contains("douyinvod") || host.contains("bytev") || host.contains("bytedance") || host.contains("douyin") {
+            return "https://www.douyin.com/"
+        }
+        guard let scheme = url.scheme else { return nil }
+        return "\(scheme)://\(host)/"
     }
 
     private func complete(_ task: DownloadTask, notifyOn: Bool) {

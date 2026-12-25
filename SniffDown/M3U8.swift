@@ -15,15 +15,30 @@ struct M3U8Key {
     let method: String   // NONE / AES-128
 }
 
+struct ByteRange {
+    let offset: Int64
+    let length: Int64
+
+    var header: String { "bytes=\(offset)-\(offset + length - 1)" }
+}
+
 struct M3U8Segment {
     let url: URL
     let duration: Double
+    let range: ByteRange?
+
+    init(url: URL, duration: Double, range: ByteRange? = nil) {
+        self.url = url
+        self.duration = duration
+        self.range = range
+    }
 }
 
 struct M3U8Playlist {
     var variants: [M3U8Variant] = []
     var segments: [M3U8Segment] = []
     var mapURI: URL?
+    var mapRange: ByteRange?
     var key: M3U8Key?
     var durations: [Double] = []
 
@@ -56,6 +71,10 @@ enum M3U8Parser {
         var pendingDuration: Double = 0
         var currentKey: M3U8Key?
         var sequence = 0
+        var pendingRange: ByteRange?
+        var implicitEnd: Int64 = 0
+        var implicitPending: Int64 = 0
+        var implicitURL: String = ""
 
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
@@ -90,6 +109,24 @@ enum M3U8Parser {
                 if let uri = attrs["URI"] {
                     playlist.mapURI = URL(string: uri, relativeTo: base)?.absoluteURL
                 }
+                if let br = attrs["BYTERANGE"] {
+                    // 形如 "720@0" 或只给长度
+                    let parts = br.split(separator: "@")
+                    if parts.count == 2, let len = Int64(parts[0]), let off = Int64(parts[1]) {
+                        playlist.mapRange = ByteRange(offset: off, length: len)
+                    } else if let len = Int64(parts[0]) {
+                        playlist.mapRange = ByteRange(offset: 0, length: len)
+                    }
+                }
+            } else if line.hasPrefix("#EXT-X-BYTERANGE:") {
+                let spec = String(line.dropFirst("#EXT-X-BYTERANGE:".count)).trimmingCharacters(in: .whitespaces)
+                let parts = spec.split(separator: "@")
+                if parts.count == 2, let len = Int64(parts[0]), let off = Int64(parts[1]) {
+                    pendingRange = ByteRange(offset: off, length: len)
+                } else if let len = Int64(parts[0]) {
+                    pendingRange = nil
+                    implicitPending = len
+                }
             } else if line.hasPrefix("#EXTINF:") {
                 let body = String(line.dropFirst("#EXTINF:".count))
                 let value = body.split(separator: ",").first.map(String.init) ?? body
@@ -101,7 +138,18 @@ enum M3U8Parser {
                     playlist.variants.append(M3U8Variant(url: url, bandwidth: variant.bandwidth, height: variant.height))
                     pendingVariant = nil
                 } else {
-                    playlist.segments.append(M3U8Segment(url: url, duration: pendingDuration))
+                    var range = pendingRange
+                    if range == nil, implicitPending > 0 {
+                        let offset = implicitURL == line ? implicitEnd : 0
+                        range = ByteRange(offset: offset, length: implicitPending)
+                    }
+                    if let range {
+                        implicitEnd = range.offset + range.length
+                        implicitURL = line
+                    }
+                    implicitPending = 0
+                    pendingRange = nil
+                    playlist.segments.append(M3U8Segment(url: url, duration: pendingDuration, range: range))
                     playlist.durations.append(pendingDuration > 0 ? pendingDuration : 0)
                     if playlist.key?.iv == nil, let key = playlist.key, key.method == "AES-128" {
                         playlist.key = M3U8Key(url: key.url, iv: sequenceData(sequence + playlist.segments.count - 1), method: key.method)
@@ -222,7 +270,7 @@ final class M3U8Downloader {
         let mapFile: URL?
         if let mapURI = playlist.mapURI {
             let file = dir.appendingPathComponent("init.mp4")
-            let data = try await fetch(mapURI)
+            let data = try await fetch(mapURI, range: playlist.mapRange)
             try data.write(to: file)
             mapFile = file
         } else {
@@ -245,7 +293,7 @@ final class M3U8Downloader {
                 guard let (index, segment) = iterator.next() else { return }
                 inFlight += 1
                 group.addTask {
-                    let data = try await self.downloadSegment(segment.url, key: finalKey, iv: finalIV)
+                    let data = try await self.downloadSegment(segment.url, range: segment.range, key: finalKey, iv: finalIV)
                     let file = dir.appendingPathComponent(String(format: "seg-%05d.bin", index))
                     try data.write(to: file)
                     return (index, file, Int64(data.count))
@@ -266,8 +314,14 @@ final class M3U8Downloader {
             }
         }
 
+        let head = M3U8Downloader.firstBytes(of: files.first ?? dir)
+        let detectedFMP4 = M3U8Downloader.looksLikeFMP4(head)
         if let mapFile {
             return Result(file: mapFile, duration: playlist.totalDuration, isFMP4: true, segments: files, mapFile: mapFile)
+        }
+        if detectedFMP4 {
+            // 没有 EXT-X-MAP 但分片本身是 fMP4
+            return Result(file: files.first ?? dir, duration: playlist.totalDuration, isFMP4: true, segments: files, mapFile: nil)
         }
 
         // 传统 TS：顺序拼成一个 .ts
@@ -311,6 +365,24 @@ final class M3U8Downloader {
         return M3U8Parser.parse(text: text, base: url)
     }
 
+    static func firstBytes(of url: URL, count: Int = 16) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+        defer { try? handle.close() }
+        return handle.readData(ofLength: count)
+    }
+
+    static func looksLikeFMP4(_ head: Data) -> Bool {
+        guard head.count >= 8 else { return false }
+        // 4 字节 box 长度 + 类型
+        let type = head.subdata(in: 4..<8)
+        return type == Data("ftyp".utf8) || type == Data("styp".utf8)
+            || type == Data("moof".utf8) || type == Data("moov".utf8) || type == Data("sidx".utf8)
+    }
+
+    static func looksLikeTS(_ head: Data) -> Bool {
+        head.first == 0x47
+    }
+
     private func looksLikeHTML(_ data: Data) -> Bool {
         let head = data.prefix(256)
         guard var text = String(data: head, encoding: .utf8) else { return false }
@@ -318,22 +390,36 @@ final class M3U8Downloader {
         return text.hasPrefix("<") || text.hasPrefix("<!doctype")
     }
 
-    private func fetch(_ url: URL) async throws -> Data {
+    private func fetchWithResponse(_ url: URL, range: ByteRange? = nil) async throws -> (Data, HTTPURLResponse?) {
         var request = URLRequest(url: url)
         request.setValue(ua, forHTTPHeaderField: "User-Agent")
         if referer.isEmpty == false { request.setValue(referer, forHTTPHeaderField: "Referer") }
+        if let range { request.setValue(range.header, forHTTPHeaderField: "Range") }
         let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) == false {
+        let http = response as? HTTPURLResponse
+        if let http, (200..<300).contains(http.statusCode) == false {
             throw M3U8Error.badResponse(http.statusCode)
         }
+        return (data, http)
+    }
+
+    private func fetch(_ url: URL, range: ByteRange? = nil) async throws -> Data {
+        let (data, _) = try await fetchWithResponse(url, range: range)
         return data
     }
 
-    private func downloadSegment(_ url: URL, key: Data?, iv: Data?) async throws -> Data {
+    private func downloadSegment(_ url: URL, range: ByteRange? = nil, key: Data?, iv: Data?) async throws -> Data {
         var lastError: Error?
         for _ in 0...max(0, options.retries) {
             do {
-                var data = try await fetch(url)
+                let (data, http) = try await fetchWithResponse(url, range: range)
+                if let range, http?.statusCode != 206 {
+                    throw M3U8Error.exportFailed("服务器不支持分段下载（Range），请改用单线程或换线路")
+                }
+                if let range, Int64(data.count) != range.length {
+                    throw M3U8Error.exportFailed("分片长度不符 \(data.count)/\(range.length)")
+                }
+                var data = data
                 if looksLikeHTML(data) {
                     throw M3U8Error.exportFailed("分片返回的是网页内容，通常是缺少 Referer 或需要登录（B 站等站点请从「网页」里嗅探后直接下载）")
                 }

@@ -163,6 +163,7 @@ enum HLSBridge {
     static func export(videoFiles: [URL],
                        durations: [Double],
                        initFile: URL?,
+                       isFMP4: Bool = false,
                        to output: URL,
                        progress: ((Double) -> Void)? = nil) async throws {
         guard videoFiles.isEmpty == false else { throw M3U8Error.emptyPlaylist }
@@ -176,7 +177,7 @@ enum HLSBridge {
             lines.append("#EXT-X-MAP:URI=\"init.mp4\"")
         }
         for (index, file) in videoFiles.enumerated() {
-            let name = initFile != nil ? String(format: "seg-%05d.mp4", index) : String(format: "seg-%05d.ts", index)
+            let name = isFMP4 ? String(format: "seg-%05d.mp4", index) : String(format: "seg-%05d.ts", index)
             files[name] = file
             let d = index < durations.count ? durations[index] : 5.0
             duration += d
