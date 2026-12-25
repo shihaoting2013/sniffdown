@@ -176,12 +176,46 @@ final class TaskStore: ObservableObject {
                 }
                 let temp = FileManager.default.temporaryDirectory.appendingPathComponent("merge-\(UUID().uuidString).mp4")
                 let files = result.isFMP4 ? result.segments : [result.file]
-                try await HLSBridge.export(videoFiles: files,
-                                           durations: self.durations(segments: files.count, total: result.duration),
-                                           initFile: result.mapFile,
-                                           isFMP4: result.isFMP4,
-                                           to: temp) { value in
-                    onMain { task.progress = max(task.progress, value) }
+
+                // 首选：把分片直接拼成一个本地文件，再用系统解码器导出（不经过本地 HTTP 服务，最稳）
+                var directFile: URL?
+                do {
+                    if result.isFMP4 {
+                        var list = result.segments
+                        if let map = result.mapFile { list.insert(map, at: 0) }
+                        let merged = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("frag-\(UUID().uuidString).mp4")
+                        try Self.concat(list, to: merged)
+                        directFile = merged
+                    } else {
+                        directFile = result.file
+                    }
+                } catch {
+                    directFile = nil
+                }
+
+                var directError: Error?
+                if let directFile {
+                    do {
+                        try await Exporter.export(assetURL: directFile, output: temp) { value in
+                            onMain { task.progress = max(task.progress, value) }
+                        }
+                    } catch {
+                        directError = error
+                        diag += " 直拼导出失败:" + error.localizedDescription
+                        try? FileManager.default.removeItem(at: temp)
+                    }
+                }
+
+                if FileManager.default.fileExists(atPath: temp.path) == false {
+                    // 回退：本机 HLS 服务
+                    try await HLSBridge.export(videoFiles: files,
+                                               durations: self.durations(segments: files.count, total: result.duration),
+                                               initFile: result.mapFile,
+                                               isFMP4: result.isFMP4,
+                                               to: temp) { value in
+                        onMain { task.progress = max(task.progress, value) }
+                    }
                 }
                 let output = try self.moveToDocuments(file: temp, name: task.title, ext: "mp4")
                 let sizeText = self.sizeText(output)
@@ -205,6 +239,22 @@ final class TaskStore: ObservableObject {
             }
         }
         running[task.id] = work
+    }
+
+    static func concat(_ files: [URL], to output: URL) throws {
+        try? FileManager.default.removeItem(at: output)
+        FileManager.default.createFile(atPath: output.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: output)
+        for file in files {
+            let input = try FileHandle(forReadingFrom: file)
+            while true {
+                let data = input.readData(ofLength: 4 * 1024 * 1024)
+                if data.isEmpty { break }
+                try handle.write(contentsOf: data)
+            }
+            try? input.close()
+        }
+        try handle.close()
     }
 
     static func diagnose(result: M3U8Downloader.Result) -> String {
