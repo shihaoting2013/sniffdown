@@ -133,6 +133,7 @@ final class TaskStore: ObservableObject {
             let tracker = SpeedTracker()
             func onMain(_ block: @escaping () -> Void) { DispatchQueue.main.async(execute: block) }
 
+            var diag = ""
             do {
                 guard let url = URL(string: task.urlString) else {
                     throw M3U8Error.badResponse(0)
@@ -150,6 +151,7 @@ final class TaskStore: ObservableObject {
                     }
                 }
 
+                diag = Self.diagnose(result: result)
                 if task.kind == .ts && result.isFMP4 == false {
                     onMain {
                         task.state = .merging
@@ -193,7 +195,7 @@ final class TaskStore: ObservableObject {
                 self.complete(task, notifyOn: notifyOn)
             } catch {
                 let cancelled = (error is CancellationError)
-                let message = error.localizedDescription
+                let message = error.localizedDescription + (diag.isEmpty ? "" : "\n诊断：" + diag)
                 onMain {
                     task.state = cancelled ? .cancelled : .failed
                     task.note = message
@@ -203,6 +205,20 @@ final class TaskStore: ObservableObject {
             }
         }
         running[task.id] = work
+    }
+
+    static func diagnose(result: M3U8Downloader.Result) -> String {
+        let head = M3U8Downloader.firstBytes(of: result.file, count: 8)
+        let hex = head.map { String(format: "%02x", $0) }.joined()
+        var size: Int64 = 0
+        if result.isFMP4 {
+            for file in result.segments {
+                size += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        } else {
+            size = Int64((try? result.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return "\(result.isFMP4 ? "fMP4" : "TS") 分片\(result.segments.count) 首字节\(hex) 合计\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
     }
 
     static func inferredReferer(for url: URL) -> String? {
