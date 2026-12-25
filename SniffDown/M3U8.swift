@@ -196,7 +196,7 @@ final class M3U8Downloader {
 
     func run(url: URL,
              resolution: Int,
-             progress: @escaping (Double, Double) -> Void) async throws -> Result {
+             progress: @escaping (Double, Int64) -> Void) async throws -> Result {
         var playlist = try await load(url)
         if playlist.isMaster {
             let chosen = pick(from: playlist.variants, resolution: resolution)
@@ -256,11 +256,11 @@ final class M3U8Downloader {
 
             while let (index, file, size) = try await group.next() {
                 files[index] = file
-                lock.lock()
-                bytesDone += size
-                let done = Double(counter.increment())
-                lock.unlock()
-                progress(done / Double(total), Double(bytesDone))
+                let done: Double = lock.withLock {
+                    bytesDone += size
+                    return Double(counter.increment())
+                }
+                progress(done / Double(total), bytesDone)
                 inFlight -= 1
                 try addNext()
             }

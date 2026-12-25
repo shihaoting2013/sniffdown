@@ -137,7 +137,7 @@ final class TaskStore: ObservableObject {
                 let downloader = M3U8Downloader(
                     options: .init(connections: max(1, settings.connections), retries: max(0, settings.retries), manualKey: task.keyData),
                     referer: nil)
-                let result = try await downloader.run(url: url, resolution: settings.resolution) { done, bytes in
+                let result = try await downloader.run(url: url, resolution: settings.resolution) { (done: Double, bytes: Int64) in
                     let speed = tracker.update(bytes: bytes)
                     let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
                     onMain {
