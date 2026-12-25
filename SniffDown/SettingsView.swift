@@ -24,6 +24,17 @@ struct SettingsTab: View {
                     }
 
                     Stepper(value: Binding(
+                        get: { store.settings.connections },
+                        set: { store.settings.connections = $0; store.saveSettings() }
+                    ), in: 1...32) {
+                        HStack {
+                            Text("下载线程数")
+                            Spacer()
+                            Text("\(store.settings.connections)").foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Stepper(value: Binding(
                         get: { store.settings.retries },
                         set: { store.settings.retries = $0; store.saveSettings() }
                     ), in: 0...10) {
