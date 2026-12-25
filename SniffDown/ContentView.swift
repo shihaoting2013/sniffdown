@@ -56,7 +56,13 @@ struct ContentView: View {
                 FilesSheet()
             }
         }
-        .onAppear { store.requestNotificationPermission() }
+        .onChange(of: store.pendingURL) { value in
+            if value != nil { sheet = .url(.mp4) }
+        }
+        .onAppear {
+            store.requestNotificationPermission()
+            if store.pendingURL != nil { sheet = .url(.mp4) }
+        }
     }
 }
 
@@ -73,38 +79,28 @@ struct DownloadTab: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottomTrailing) {
-                Group {
-                    if finished.isEmpty {
-                        VStack(spacing: 10) {
-                            Image(systemName: "square.and.arrow.down")
-                                .font(.system(size: 44))
-                                .foregroundStyle(.tertiary)
-                            Text("无数据")
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        List {
-                            if let pending = store.pendingURL {
-                                Section {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Text("来自 Safari 的嗅探结果").font(.footnote).foregroundStyle(.secondary)
-                                        Text(pending).font(.footnote).lineLimit(2)
-                                        HStack {
-                                            Button("下载为 MP4") {
-                                                store.add(urlString: pending, kind: .mp4)
-                                                store.pendingURL = nil
-                                            }
-                                            .buttonStyle(.borderedProminent)
-                                            Button("忽略") { store.pendingURL = nil }
-                                                .buttonStyle(.bordered)
-                                        }
-                                    }
-                                }
+                VStack(spacing: 0) {
+                    if let pending = store.pendingURL {
+                        PendingBanner(url: pending)
+                            .padding(.horizontal)
+                            .padding(.top, 8)
+                    }
+                    Group {
+                        if finished.isEmpty && store.pendingURL == nil {
+                            VStack(spacing: 10) {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 44))
+                                    .foregroundStyle(.tertiary)
+                                Text("无数据")
+                                    .foregroundStyle(.secondary)
                             }
-                            Section("已下载") {
-                                ForEach(finished) { task in
-                                    FileRow(task: task)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            List {
+                                Section("已下载") {
+                                    ForEach(finished) { task in
+                                        FileRow(task: task)
+                                    }
                                 }
                             }
                         }
@@ -136,6 +132,31 @@ struct DownloadTab: View {
             }
             .navigationTitle("视频嗅探")
         }
+    }
+}
+
+struct PendingBanner: View {
+    @EnvironmentObject var store: TaskStore
+    let url: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("来自 Safari 的嗅探结果").font(.footnote).foregroundStyle(.secondary)
+            Text(url).font(.footnote).lineLimit(2)
+            HStack {
+                Button("下载为 MP4") {
+                    store.add(urlString: url, kind: .mp4)
+                    store.pendingURL = nil
+                }
+                .buttonStyle(.borderedProminent)
+                Button("忽略") { store.pendingURL = nil }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 
