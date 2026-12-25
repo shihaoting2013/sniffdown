@@ -58,6 +58,7 @@ final class TaskStore: ObservableObject {
     @Published var pendingURL: String?     // 从扩展/Safari 唤起时待确认的地址
 
     private var running: [UUID: Task<Void, Never>] = [:]
+    fileprivate var direct: [UUID: DirectDownloader] = [:]
     private var backgroundIDs: [UUID: UIBackgroundTaskIdentifier] = [:]
 
     private init() {
@@ -216,6 +217,8 @@ final class TaskStore: ObservableObject {
     func cancel(_ task: DownloadTask) {
         running[task.id]?.cancel()
         running[task.id] = nil
+        direct[task.id]?.cancel()
+        direct[task.id] = nil
         task.state = .cancelled
         task.speedText = ""
         endBackground(for: task)
@@ -374,5 +377,116 @@ final class SpeedTracker {
         lastTime = now
         guard speed > 0 else { return nil }
         return ByteCountFormatter.string(fromByteCount: Int64(speed), countStyle: .file) + "/s"
+    }
+}
+
+// MARK: - 直链文件下载（网页嗅探到的 mp4 等）
+
+final class DirectDownloader: NSObject, URLSessionDownloadDelegate {
+    private lazy var session: URLSession = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    private var finished = false
+    var progressHandler: ((Double, Int64) -> Void)?
+    var completion: ((Result<URL, Error>) -> Void)?
+
+    func start(_ url: URL) {
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+                         forHTTPHeaderField: "User-Agent")
+        session.downloadTask(with: request).resume()
+    }
+
+    func cancel() {
+        session.invalidateAndCancel()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        let total = totalBytesExpectedToWrite > 0 ? Double(totalBytesExpectedToWrite) : 0
+        let value = total > 0 ? Double(totalBytesWritten) / total : 0
+        progressHandler?(value, totalBytesWritten)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        let ext = downloadTask.originalRequest?.url?.pathExtension ?? "mp4"
+        let target = FileManager.default.temporaryDirectory
+            .appendingPathComponent("direct-\(UUID().uuidString)")
+            .appendingPathExtension(ext.isEmpty ? "mp4" : ext)
+        do {
+            try FileManager.default.moveItem(at: location, to: target)
+            guard finished == false else { return }
+            finished = true
+            completion?(.success(target))
+        } catch {
+            guard finished == false else { return }
+            finished = true
+            completion?(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, finished == false else { return }
+        finished = true
+        completion?(.failure(error))
+    }
+}
+
+extension TaskStore {
+    func downloadDirect(urlString: String) {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackName = URL(string: trimmed)?.deletingPathExtension().lastPathComponent ?? "video"
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            let bad = DownloadTask(title: trimmed, urlString: trimmed, kind: .mp4)
+            bad.state = .failed
+            bad.note = "不是有效的 http/https 地址"
+            tasks.insert(bad, at: 0)
+            return
+        }
+        let task = DownloadTask(title: fallbackName.isEmpty ? "video" : fallbackName,
+                                urlString: trimmed, kind: .mp4)
+        tasks.insert(task, at: 0)
+        task.state = .running
+        beginBackground(for: task)
+        let notifyOn = settings.notifyEnabled
+        let downloader = DirectDownloader()
+        let tracker = SpeedTracker()
+        downloader.progressHandler = { [weak task] value, bytes in
+            DispatchQueue.main.async {
+                task?.progress = value
+                task?.note = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                if let speed = tracker.update(bytes: bytes) { task?.speedText = speed }
+            }
+        }
+        downloader.completion = { [weak self] result in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let file):
+                    do {
+                        let ext = file.pathExtension.isEmpty ? "mp4" : file.pathExtension
+                        let output = try self.moveToDocuments(file: file, name: task.title, ext: ext)
+                        task.progress = 1
+                        task.outputPath = output.path
+                        task.state = .finished
+                        task.note = self.sizeText(output)
+                        task.speedText = ""
+                    } catch {
+                        task.state = .failed
+                        task.note = error.localizedDescription
+                        task.speedText = ""
+                    }
+                case .failure(let error):
+                    task.state = .failed
+                    task.note = error.localizedDescription
+                    task.speedText = ""
+                }
+                self.direct[task.id] = nil
+                self.complete(task, notifyOn: notifyOn)
+            }
+        }
+        direct[task.id] = downloader
+        downloader.start(url)
     }
 }

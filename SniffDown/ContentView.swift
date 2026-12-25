@@ -30,13 +30,17 @@ struct ContentView: View {
                 .tabItem { Label("M3U8", systemImage: "square.and.arrow.down") }
                 .tag(0)
 
+            WebSniffView()
+                .tabItem { Label("网页", systemImage: "globe") }
+                .tag(1)
+
             TasksTab()
                 .tabItem { Label("任务", systemImage: "list.bullet.rectangle") }
-                .tag(1)
+                .tag(2)
 
             SettingsTab()
                 .tabItem { Label("设置", systemImage: "gearshape") }
-                .tag(2)
+                .tag(3)
         }
         .sheet(item: $sheet) { item in
             switch item {
