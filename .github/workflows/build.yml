@@ -33,6 +33,12 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SniffDown.app Payload/
+          echo "== PlugIns =="
+          ls -R Payload/SniffDown.app/PlugIns || true
+          if [ ! -d "Payload/SniffDown.app/PlugIns/SniffDownExtension.appex" ]; then
+            echo "ERROR: SniffDownExtension.appex 缺失"
+            exit 1
+          fi
           zip -qry SniffDown-unsigned.ipa Payload
           ls -lh SniffDown-unsigned.ipa
 

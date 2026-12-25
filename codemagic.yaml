@@ -22,6 +22,12 @@ workflows:
         script: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SniffDown.app Payload/
+          echo "== 扩展是否打包进去 =="
+          ls -R Payload/SniffDown.app/PlugIns || true
+          if [ ! -d "Payload/SniffDown.app/PlugIns/SniffDownExtension.appex" ]; then
+            echo "ERROR: 没有找到 SniffDownExtension.appex，扩展没被嵌入"
+            exit 1
+          fi
           zip -qry SniffDown-unsigned.ipa Payload
           ls -lh SniffDown-unsigned.ipa
     artifacts:
