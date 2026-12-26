@@ -182,7 +182,7 @@ final class TSRemuxer {
                 let flags = payload[7]
                 let headerLength = Int(payload[8])
                 if flags & 0x80 != 0, payload.count >= 14 {
-                    var value = Int64(payload[9]) << 32 | Int64(payload[10]) << 24 | Int64(payload[11]) << 16 | Int64(payload[12]) << 8 | Int64(payload[13])
+                    let value = Int64(payload[9]) << 32 | Int64(payload[10]) << 24 | Int64(payload[11]) << 16 | Int64(payload[12]) << 8 | Int64(payload[13])
                     state.pts = ((value >> 33) & 0x07) << 30 | ((value >> 17) & 0x7FFF) << 15 | ((value >> 1) & 0x7FFF)
                     state.dts = state.pts
                     if flags & 0x40 != 0, payload.count >= 19 {
@@ -306,11 +306,13 @@ final class TSRemuxer {
         }
         var storage: [UnsafeMutablePointer<UInt8>] = []
         var pointers: [UnsafePointer<UInt8>] = []
+        var sizes: [Int] = []
         for set in sets where set.isEmpty == false {
             let memory = UnsafeMutablePointer<UInt8>.allocate(capacity: set.count)
             memory.initialize(from: set, count: set.count)
             storage.append(memory)
             pointers.append(UnsafePointer(memory))
+            sizes.append(set.count)
         }
         defer {
             for memory in storage { memory.deallocate() }
@@ -319,15 +321,17 @@ final class TSRemuxer {
         let status: OSStatus
         if isHEVC {
             status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: kCFAllocatorDefault,
-                                                                        parameterSetPointers: pointers,
                                                                         parameterSetCount: pointers.count,
+                                                                        parameterSetPointers: pointers,
+                                                                        parameterSetSizes: sizes,
                                                                         nalUnitHeaderLength: 4,
                                                                         extensions: nil,
                                                                         formatDescriptionOut: &format)
         } else {
             status = CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: kCFAllocatorDefault,
-                                                                        parameterSetPointers: pointers,
                                                                         parameterSetCount: pointers.count,
+                                                                        parameterSetPointers: pointers,
+                                                                        parameterSetSizes: sizes,
                                                                         nalUnitHeaderLength: 4,
                                                                         formatDescriptionOut: &format)
         }
