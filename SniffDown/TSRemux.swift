@@ -48,6 +48,7 @@ final class TSRemuxer {
     private var audioFrames: Int64 = 0
     private var videoSampleCount = 0
     private var formatStatus: OSStatus = 0
+    private var parameterStorage: [UnsafeMutablePointer<UInt8>] = []
     private var sampleFail = 0
     private var lastPTS: Int64 = -1
     private var videoPESCount = 0
@@ -365,9 +366,8 @@ final class TSRemuxer {
             pointers.append(UnsafePointer(memory))
             sizes.append(set.count)
         }
-        defer {
-            for memory in storage { memory.deallocate() }
-        }
+        // 不释放：格式描述可能引用这块内存，生命周期跟随本对象
+        parameterStorage.append(contentsOf: storage)
         var format: CMFormatDescription?
         let status: OSStatus
         if isHEVC {
