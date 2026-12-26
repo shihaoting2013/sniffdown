@@ -1,4 +1,17 @@
 workflows:
+  probe:
+    name: API 探针
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: 探针
+        script: |
+          swiftc -O debug/probe.swift -o probe 2>&1 | tail -20
+          ./probe 2>&1 | tail -30
+    artifacts:
+      - probe
   ios-unsigned:
     name: iOS 未签名 IPA
     instance_type: mac_mini_m2
