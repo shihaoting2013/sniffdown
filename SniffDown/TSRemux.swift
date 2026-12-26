@@ -61,6 +61,129 @@ final class TSRemuxer {
         self.progress = progress
     }
 
+    // MARK: 预扫（第一趟：只为拿到两轨的格式描述）
+
+    private func preScan() {
+        guard let reader = try? FileHandle(forReadingFrom: tsFile) else { return }
+        defer { try? reader.close() }
+        var carry = Data()
+        var scanned: Int64 = 0
+        while scanned < 8 * 1024 * 1024 {
+            let chunk = reader.readData(ofLength: 1024 * 1024)
+            if chunk.isEmpty { break }
+            scanned += Int64(chunk.count)
+            var buffer = carry
+            buffer.append(chunk)
+            var index = 0
+            while index + 188 <= buffer.count {
+                if buffer[index] != 0x47 { index += 1; continue }
+                let pid = Int(buffer[index + 1] & 0x1F) << 8 | Int(buffer[index + 2])
+                let pusi = (buffer[index + 1] & 0x40) != 0
+                let afc = (buffer[index + 3] >> 4) & 0x03
+                var start = index + 4
+                if afc == 3 { start += 1 + Int(buffer[index + 4]) }
+                if (afc == 1 || afc == 3), start < index + 188 {
+                    let payload = Array(buffer[start..<(index + 188)])
+                    if pid == 0, pusi {
+                        parsePAT(payload)
+                    } else if pid == pmtPID, pusi {
+                        parsePIDS(payload)
+                    } else if pid == videoPID, pusi, videoFormat == nil {
+                        collectParameterSets(payload)
+                        if videoFormat == nil, sps.isEmpty == false, pps.isEmpty == false {
+                            videoFormat = makeVideoFormat(isHEVC: videoType == 0x24)
+                        }
+                    } else if pid == audioPID, pusi, audioFormat == nil {
+                        let body = Self.pesBody(payload)
+                        if let info = Self.firstADTS(body) {
+                            audioFormat = Self.makeAudioFormat(objectType: info.objectType,
+                                                               freqIndex: info.freqIndex,
+                                                               channels: info.channels,
+                                                               sampleRate: info.sampleRate)
+                        }
+                    }
+                    if videoFormat != nil, audioFormat != nil, pmtPID >= 0, videoPID >= 0 { return }
+                }
+                index += 188
+            }
+            carry = Data(buffer[index...])
+        }
+    }
+
+    /// 只解析 PID，不建轨道（预扫用）
+    private func parsePIDS(_ payload: [UInt8]) {
+        guard payload.count > 12 else { return }
+        let q = 1 + Int(payload[0])
+        guard q + 12 < payload.count, payload[q] == 0x02 else { return }
+        let sectionLength = Int(payload[q + 1] & 0x0F) << 8 | Int(payload[q + 2])
+        let programInfoLength = Int(payload[q + 10] & 0x0F) << 8 | Int(payload[q + 11])
+        var r = q + 12 + programInfoLength
+        let end = min(payload.count, q + 3 + sectionLength - 4)
+        while r + 5 <= end {
+            let streamType = payload[r]
+            let pid = Int(payload[r + 1] & 0x1F) << 8 | Int(payload[r + 2])
+            let esLength = Int(payload[r + 3] & 0x0F) << 8 | Int(payload[r + 4])
+            if videoPID < 0, streamType == 0x1B || streamType == 0x24 || streamType == 0x02 || streamType == 0x01 {
+                videoPID = pid
+                videoType = streamType
+            } else if audioPID < 0, streamType == 0x0F || streamType == 0x11 || streamType == 0x03 || streamType == 0x04 {
+                audioPID = pid
+            }
+            r += 5 + esLength
+        }
+    }
+
+    private func collectParameterSets(_ payload: [UInt8]) {
+        let body = Self.pesBody(payload)
+        let bytes = [UInt8](body)
+        for nal in Self.splitNALUnits(bytes) {
+            guard nal.isEmpty == false else { continue }
+            let type = (videoType == 0x24) ? Int((nal[0] >> 1) & 0x3F) : Int(nal[0] & 0x1F)
+            if videoType == 0x24 {
+                if type == 32 { vps = [nal] }
+                if type == 33 { sps = [nal] }
+                if type == 34 { pps = [nal] }
+            } else {
+                if type == 7 { sps = [nal] }
+                if type == 8 { pps = [nal] }
+            }
+        }
+    }
+
+    struct ADTSInfo {
+        var objectType: Int
+        var freqIndex: Int
+        var channels: Int
+        var sampleRate: Double
+    }
+
+    static func firstADTS(_ data: Data) -> ADTSInfo? {
+        let rates: [Double] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
+        let bytes = [UInt8](data.prefix(2048))
+        var offset = 0
+        while offset + 7 <= bytes.count {
+            if bytes[offset] == 0xFF, (bytes[offset + 1] & 0xF6) == 0xF0 {
+                let profile = Int((bytes[offset + 2] >> 6) & 0x03)
+                let freqIndex = Int((bytes[offset + 2] >> 2) & 0x0F)
+                let channels = Int((bytes[offset + 2] & 0x01) << 2 | (bytes[offset + 3] >> 6) & 0x03)
+                if freqIndex < rates.count, channels > 0 {
+                    return ADTSInfo(objectType: profile + 1, freqIndex: freqIndex, channels: channels, sampleRate: rates[freqIndex])
+                }
+            }
+            offset += 1
+        }
+        return nil
+    }
+
+    static func pesBody(_ payload: [UInt8]) -> Data {
+        guard payload.count > 9, payload[0] == 0, payload[1] == 0, payload[2] == 1 else {
+            return Data(payload)
+        }
+        let headerLength = Int(payload[8])
+        let start = min(9 + headerLength, payload.count)
+        return Data(payload[start...])
+    }
+
     // MARK: 入口
 
     func run() throws {
@@ -74,8 +197,13 @@ final class TSRemuxer {
         if let problem = Self.alignmentProblem(tsFile, total: total) {
             throw RemuxError.failed(problem)
         }
+        preScan()
+        guard videoFormat != nil else {
+            throw RemuxError.failed("解不出版本格式（SPS/PPS 缺失）")
+        }
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
         self.writer = writer
+        try ensureInputs()
 
         var carry = Data()
         var read: Int64 = 0
@@ -167,18 +295,18 @@ final class TSRemuxer {
 
     private func ensureInputs() throws {
         guard let writer else { return }
-        if videoPID >= 0, videoInput == nil, writer.status == .unknown {
-            let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil)
+        if videoInput == nil, writer.status == .unknown, let format = videoFormat {
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
             input.expectsMediaDataInRealTime = false
             if writer.canAdd(input) {
                 writer.add(input)
                 videoInput = input
             } else {
-                formatStatus = -1
+                formatStatus = -777
             }
         }
-        if audioPID >= 0, audioInput == nil, writer.status == .unknown {
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil)
+        if audioInput == nil, writer.status == .unknown, let format = audioFormat {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
             input.expectsMediaDataInRealTime = false
             if writer.canAdd(input) {
                 writer.add(input)
