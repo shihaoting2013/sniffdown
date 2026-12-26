@@ -425,6 +425,7 @@ final class M3U8Downloader {
                 }
                 if let key, let iv {
                     payload = try AES128.decrypt(data: payload, key: key, iv: iv)
+                    try Self.validateDecrypted(payload)
                 }
                 return payload
             } catch {
@@ -436,11 +437,27 @@ final class M3U8Downloader {
     }
 }
 
+extension M3U8Downloader {
+    /// 解出来的第一块必须是 TS 同步字节或 MP4 box，否则说明密钥/IV 不对。
+    fileprivate static func validateDecrypted(_ data: Data) throws {
+        guard data.count >= 8 else { throw M3U8Error.decryptFailed }
+        let head = [UInt8](data.prefix(8))
+        if head[0] == 0x47 { return }
+        let type = String(bytes: head[4..<8], encoding: .ascii) ?? ""
+        if ["ftyp", "styp", "moof", "sidx", "emsg", "free"].contains(type) { return }
+        throw M3U8Error.exportFailed("分片解密后不是有效视频数据（密钥或 IV 不对）")
+    }
+}
+
 // MARK: - AES-128-CBC
 
 enum AES128 {
+    /// HLS 的 AES-128 是整段 CBC，段长必为 16 的整数倍，**没有** PKCS7 填充。
+    /// 早前用了 kCCOptionPKCS7Padding，CommonCrypto 会把每段末尾 1~16 字节当填充切掉，
+    /// 拼起来后 TS 的 188 字节对齐整体错位，系统解码器和自研解封装都读不出轨道。
     static func decrypt(data: Data, key: Data, iv: Data) throws -> Data {
         guard key.count == kCCKeySizeAES128 else { throw M3U8Error.decryptFailed }
+        guard data.count % kCCBlockSizeAES128 == 0 else { throw M3U8Error.decryptFailed }
         let inputCount = data.count
         let keyCount = key.count
         let outCount = inputCount + kCCBlockSizeAES128
@@ -454,7 +471,7 @@ enum AES128 {
                     iv.withUnsafeBytes { rawIV -> CCCryptorStatus in
                         CCCrypt(CCOperation(kCCDecrypt),
                                 CCAlgorithm(kCCAlgorithmAES),
-                                CCOptions(kCCOptionPKCS7Padding),
+                                CCOptions(0),
                                 rawKey.baseAddress, keyCount,
                                 rawIV.baseAddress,
                                 rawIn.baseAddress, inputCount,
@@ -464,7 +481,7 @@ enum AES128 {
                 }
             }
         }
-        guard status == CCCryptorStatus(kCCSuccess) else { throw M3U8Error.decryptFailed }
+        guard status == CCCryptorStatus(kCCSuccess), moved == inputCount else { throw M3U8Error.decryptFailed }
         return out.prefix(moved)
     }
 }

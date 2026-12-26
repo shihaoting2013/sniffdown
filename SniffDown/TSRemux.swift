@@ -64,6 +64,9 @@ final class TSRemuxer {
             throw RemuxError.failed("读不出分片文件")
         }
         try? FileManager.default.removeItem(at: output)
+        if let problem = Self.alignmentProblem(tsFile, total: total) {
+            throw RemuxError.failed(problem)
+        }
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
         self.writer = writer
 
@@ -110,6 +113,32 @@ final class TSRemuxer {
             throw RemuxError.failed(writer.error?.localizedDescription ?? "写 MP4 失败")
         }
         progress?(1)
+    }
+
+    /// 检查整段文件在 188 字节步长上是否对齐（抽样三段）。
+    private static func alignmentProblem(_ file: URL, total: Int64) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return "读不出分片文件" }
+        defer { try? handle.close() }
+        let window = 188 * 400
+        let spots: [Int64] = [0, max(0, total / 2), max(0, total - Int64(window))]
+        for spot in spots {
+            try? handle.seek(toOffset: UInt64(spot))
+            let data = handle.readData(ofLength: window)
+            guard data.count >= 188 * 20 else { continue }
+            let bytes = [UInt8](data)
+            var hits = 0
+            var checked = 0
+            var index = 0
+            while index + 188 <= bytes.count {
+                checked += 1
+                if bytes[index] == 0x47 { hits += 1 }
+                index += 188
+            }
+            if checked > 0, Double(hits) / Double(checked) < 0.9 {
+                return "TS 未对齐（偏移 \(spot) 处同步率 \(hits)/\(checked)），分片可能被截断"
+            }
+        }
+        return nil
     }
 
     private func hintForFailure() -> String {
