@@ -47,6 +47,9 @@ final class TSRemuxer {
     private var lastVideoDTS: Int64 = -1
     private var audioFrames: Int64 = 0
     private var videoSampleCount = 0
+    private var videoPESCount = 0
+    private var auCount = 0
+    private var nalCount = 0
 
     init(tsFile: URL, output: URL, progress: ((Double) -> Void)?) {
         self.tsFile = tsFile
@@ -141,13 +144,18 @@ final class TSRemuxer {
         return nil
     }
 
+    private func stats() -> String {
+        "视频PID=\(videoPID) PES=\(videoPESCount) AU=\(auCount) NAL=\(nalCount) SPS=\(sps.count) PPS=\(pps.count) 已写帧=\(videoSampleCount)"
+    }
+
     private func hintForFailure() -> String {
+        let detail = stats()
         switch videoType {
-        case 0x02, 0x01: return "这条流是 MPEG-2 视频，本机解不了"
-        case 0x1B: return "H.264 流没解出完整帧（分片可能不齐或流被加密）"
-        case 0x24: return "H.265 流没解出完整帧（缺 SPS/PPS 或流被加密）"
+        case 0x02, 0x01: return "这条流是 MPEG-2 视频，本机解不了（\(detail)）"
+        case 0x1B: return "H.264 没解出完整帧（\(detail)）"
+        case 0x24: return "H.265 没解出完整帧（\(detail)）"
         default:
-            return videoPID < 0 ? "TS 里找不到视频轨（可能是纯音频流）" : "视频流解不出来"
+            return (videoPID < 0 ? "TS 里找不到视频轨" : "视频流解不出来") + "（\(detail)）"
         }
     }
 
@@ -271,6 +279,7 @@ final class TSRemuxer {
 
     private func flushVideo(_ state: PESState) throws {
         guard state.data.isEmpty == false, videoType != 0 else { return }
+        videoPESCount += 1
         let bytes = [UInt8](state.data)
         let isHEVC = (videoType == 0x24)
         let units = Self.splitAccessUnits(bytes, isHEVC: isHEVC)
@@ -282,7 +291,9 @@ final class TSRemuxer {
         if pts < dts { pts = dts }
         lastVideoDTS = dts
 
+        auCount += units.count
         for (index, nals) in units.enumerated() {
+            nalCount += nals.count
             for nal in nals {
                 guard nal.isEmpty == false else { continue }
                 let type: Int = isHEVC ? Int((nal[0] >> 1) & 0x3F) : Int(nal[0] & 0x1F)

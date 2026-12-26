@@ -425,6 +425,7 @@ final class M3U8Downloader {
                 }
                 if let key, let iv {
                     payload = try AES128.decrypt(data: payload, key: key, iv: iv)
+                    payload = Self.stripPaddingIfNeeded(payload)
                     try Self.validateDecrypted(payload)
                 }
                 return payload
@@ -438,6 +439,17 @@ final class M3U8Downloader {
 }
 
 extension M3U8Downloader {
+    /// 有的站点是「TS + PKCS7 填充再 AES」：解密后末尾 1~16 字节是填充，
+    /// 去掉后长度必须能被 188 整除；对不上就说明没有填充，原样返回。
+    fileprivate static func stripPaddingIfNeeded(_ data: Data) -> Data {
+        guard let last = data.last, last >= 1, last <= 16 else { return data }
+        let trimmed = data.count - Int(last)
+        guard trimmed > 0 else { return data }
+        if trimmed % 188 == 0 { return data.prefix(trimmed) }
+        if trimmed % 4 == 0, data.count % 188 != 0 { return data.prefix(trimmed) }
+        return data
+    }
+
     /// 解出来的第一块必须是 TS 同步字节或 MP4 box，否则说明密钥/IV 不对。
     fileprivate static func validateDecrypted(_ data: Data) throws {
         guard data.count >= 8 else { throw M3U8Error.decryptFailed }
