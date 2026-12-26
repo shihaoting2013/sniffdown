@@ -47,6 +47,9 @@ final class TSRemuxer {
     private var lastVideoDTS: Int64 = -1
     private var audioFrames: Int64 = 0
     private var videoSampleCount = 0
+    private var formatStatus: OSStatus = 0
+    private var sampleFail = 0
+    private var lastPTS: Int64 = -1
     private var videoPESCount = 0
     private var auCount = 0
     private var nalCount = 0
@@ -145,7 +148,7 @@ final class TSRemuxer {
     }
 
     private func stats() -> String {
-        "视频PID=\(videoPID) PES=\(videoPESCount) AU=\(auCount) NAL=\(nalCount) SPS=\(sps.count) PPS=\(pps.count) 已写帧=\(videoSampleCount)"
+        "视频PID=\(videoPID) PES=\(videoPESCount) AU=\(auCount) NAL=\(nalCount) SPS=\(sps.count) PPS=\(pps.count) 已写帧=\(videoSampleCount) 输入=\(videoInput != nil) 格式码=\(formatStatus) 建样失败=\(sampleFail)"
     }
 
     private func hintForFailure() -> String {
@@ -169,6 +172,8 @@ final class TSRemuxer {
             if writer.canAdd(input) {
                 writer.add(input)
                 videoInput = input
+            } else {
+                formatStatus = -1
             }
         }
         if audioPID >= 0, audioInput == nil, writer.status == .unknown {
@@ -324,10 +329,16 @@ final class TSRemuxer {
         try beginIfNeeded()
         let base = baseTime ?? dts
         if baseTime == nil { baseTime = base }
-        let showTime = max(0, pts - base)
-        let decodeTime = max(0, dts - base)
+        var showTime = max(0, pts - base)
+        var decodeTime = max(0, dts - base)
+        if showTime <= lastPTS { showTime = lastPTS + 1 }
+        if decodeTime > showTime { decodeTime = showTime }
+        lastPTS = showTime
         try waitReady(input)
-        guard let sample = Self.makeVideoSample(bytes, format: format, pts: showTime, dts: decodeTime) else { return }
+        guard let sample = Self.makeVideoSample(bytes, format: format, pts: showTime, dts: decodeTime) else {
+            sampleFail += 1
+            return
+        }
         if input.append(sample) {
             videoSampleCount += 1
         } else {
@@ -375,6 +386,7 @@ final class TSRemuxer {
                                                                         nalUnitHeaderLength: 4,
                                                                         formatDescriptionOut: &format)
         }
+        formatStatus = status
         return status == noErr ? format : nil
     }
 
