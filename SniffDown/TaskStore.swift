@@ -194,8 +194,31 @@ final class TaskStore: ObservableObject {
                     directFile = nil
                 }
 
+                // 第一选择：自己解 TS 再写 MP4，不依赖系统对 .ts 的解析
+                if result.isFMP4 == false {
+                    do {
+                        try TSRemuxer(tsFile: result.file, output: temp) { value in
+                            onMain { task.progress = max(task.progress, value) }
+                        }.run()
+                        let attrs = try? FileManager.default.attributesOfItem(atPath: temp.path)
+                        let size = (attrs?[.size] as? Int64) ?? 0
+                        if size < 2048 {
+                            throw TSRemuxer.RemuxError.failed("输出文件为空")
+                        }
+                    } catch {
+                        diag += " TS解封装:" + error.localizedDescription
+                        try? FileManager.default.removeItem(at: temp)
+                    }
+                }
+
+                func hasOutput() -> Bool {
+                    let attrs = try? FileManager.default.attributesOfItem(atPath: temp.path)
+                    let size = (attrs?[.size] as? Int64) ?? 0
+                    return size >= 2048
+                }
+
                 var directError: Error?
-                if let directFile {
+                if hasOutput() == false, let directFile {
                     do {
                         try await Exporter.export(assetURL: directFile, output: temp) { value in
                             onMain { task.progress = max(task.progress, value) }
@@ -207,7 +230,7 @@ final class TaskStore: ObservableObject {
                     }
                 }
 
-                if FileManager.default.fileExists(atPath: temp.path) == false {
+                if hasOutput() == false {
                     // 回退：本机 HLS 服务
                     try await HLSBridge.export(videoFiles: files,
                                                durations: self.durations(segments: files.count, total: result.duration),

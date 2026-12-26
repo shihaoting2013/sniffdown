@@ -248,12 +248,26 @@ struct TaskRow: View {
                     Text(task.speedText).font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                HStack {
-                    Text(task.state.rawValue)
-                        .font(.caption)
-                        .foregroundStyle(task.state == .failed ? .red : .secondary)
-                    Spacer()
-                    Text(task.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if task.state == .failed {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(task.state.rawValue)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                        Text(task.note)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                } else {
+                    HStack {
+                        Text(task.state.rawValue)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(task.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }
                 if let path = task.outputPath {
                     HStack(spacing: 10) {
