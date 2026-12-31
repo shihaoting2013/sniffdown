@@ -77,7 +77,10 @@ workflows:
           curl -sL -o libssh2.tgz https://github.com/libssh2/libssh2/releases/download/libssh2-1.11.1/libssh2-1.11.1.tar.gz
           tar xzf libssh2.tgz
           cd libssh2-1.11.1
-          cmake -B build -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+          IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$IOS_SDK"
+          cmake -B build -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$IOS_SDK" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_INSTALL_PREFIX="$WORK/ssh2" \
             -DCRYPTO_BACKEND=OpenSSL -DOPENSSL_ROOT_DIR="$WORK/ssl" -DOPENSSL_USE_STATIC_LIBS=ON \
             -DOPENSSL_INCLUDE_DIR="$WORK/ssl/include" \
@@ -88,6 +91,7 @@ workflows:
           cmake --build build -j6 > /tmp/ssh2-build.log 2>&1 || (tail -60 /tmp/ssh2-build.log; exit 1)
           cmake --install build > /tmp/ssh2-install.log 2>&1 || (tail -20 /tmp/ssh2-install.log; exit 1)
           ls -l "$WORK/ssh2/lib"
+          xcrun vtool -show-build "$WORK/ssh2/lib/libssh2.a" 2>/dev/null | grep -A2 platform | head -6
       - name: Build app
         script: |
           set -e
