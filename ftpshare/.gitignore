@@ -1,0 +1,4 @@
+build/
+Payload/
+*.ipa
+third_party/lib/*.a

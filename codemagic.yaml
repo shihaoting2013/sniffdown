@@ -45,3 +45,61 @@ workflows:
           ls -lh SniffDown-unsigned.ipa
     artifacts:
       - SniffDown-unsigned.ipa
+
+  ftp-unsigned:
+    name: FtpShare unsigned
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      vars:
+        WORK: /tmp/ftpdeps
+    scripts:
+      - name: Build OpenSSL (iOS arm64)
+        script: |
+          set -e
+          mkdir -p "$WORK" && cd "$WORK"
+          curl -sL -o openssl.tgz https://github.com/openssl/openssl/releases/download/openssl-3.0.15/openssl-3.0.15.tar.gz
+          tar xzf openssl.tgz
+          cd openssl-3.0.15
+          export CROSS_TOP=$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer
+          export CROSS_SDK=iPhoneOS.sdk
+          PATH="$CROSS_TOP/usr/bin:$PATH" ./Configure ios64-cross no-shared no-tests no-asm \
+            --prefix="$WORK/ssl" --openssldir="$WORK/ssl" > /tmp/ossl-conf.log 2>&1 || (tail -30 /tmp/ossl-conf.log; exit 1)
+          make -j6 build_libs > /tmp/ossl-build.log 2>&1 || (tail -40 /tmp/ossl-build.log; exit 1)
+          make install_dev > /tmp/ossl-install.log 2>&1 || (tail -40 /tmp/ossl-install.log; exit 1)
+          ls -l "$WORK/ssl/lib"
+      - name: Build libssh2 (iOS arm64)
+        script: |
+          set -e
+          cd "$WORK"
+          curl -sL -o libssh2.tgz https://github.com/libssh2/libssh2/releases/download/libssh2-1.11.1/libssh2-1.11.1.tar.gz
+          tar xzf libssh2.tgz
+          cd libssh2-1.11.1
+          cmake -B build -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_INSTALL_PREFIX="$WORK/ssh2" \
+            -DCRYPTO_BACKEND=OpenSSL -DOPENSSL_ROOT_DIR="$WORK/ssl" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \
+            -DENABLE_ZLIB_COMPRESSION=OFF > /tmp/ssh2-conf.log 2>&1 || (tail -40 /tmp/ssh2-conf.log; exit 1)
+          cmake --build build -j6 > /tmp/ssh2-build.log 2>&1 || (tail -60 /tmp/ssh2-build.log; exit 1)
+          cmake --install build > /tmp/ssh2-install.log 2>&1 || (tail -20 /tmp/ssh2-install.log; exit 1)
+          ls -l "$WORK/ssh2/lib"
+      - name: Build app
+        script: |
+          set -e
+          cd ftpshare
+          mkdir -p third_party/lib
+          cp "$WORK/ssh2/lib/libssh2.a" third_party/lib/
+          cp "$WORK/ssl/lib/libssl.a" "$WORK/ssl/lib/libcrypto.a" third_party/lib/
+          cp "$WORK/ssh2/include/"*.h third_party/include/
+          brew install xcodegen > /dev/null 2>&1 || true
+          xcodegen generate
+          xcodebuild -project FtpShare.xcodeproj -scheme FtpShare -configuration Release \
+            -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build > /tmp/xcodebuild.log 2>&1 || (grep -aE "error:" /tmp/xcodebuild.log | head -40; tail -30 /tmp/xcodebuild.log; exit 1)
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/FtpShare.app Payload/
+          zip -qry FtpShare-unsigned.ipa Payload
+          ls -l FtpShare-unsigned.ipa
+    artifacts:
+      - ftpshare/FtpShare-unsigned.ipa
