@@ -108,7 +108,7 @@ final class SFTPClient: RemoteClient {
 
     // MARK: 传输
 
-    func download(_ remote: String, to local: URL, progress: (Int64, Int64) -> Void) async throws {
+    func download(_ remote: String, to local: URL, progress: @escaping (Int64, Int64) -> Void) async throws {
         guard let handle else { throw FileError("未连接") }
         try await runVoid { [remote] in
             let box = ProgressBox(progress)
@@ -126,7 +126,7 @@ final class SFTPClient: RemoteClient {
         }
     }
 
-    func upload(_ local: URL, to remote: String, progress: (Int64, Int64) -> Void) async throws {
+    func upload(_ local: URL, to remote: String, progress: @escaping (Int64, Int64) -> Void) async throws {
         guard let handle else { throw FileError("未连接") }
         try await runVoid { [remote] in
             let box = ProgressBox(progress)

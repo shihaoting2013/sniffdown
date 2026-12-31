@@ -15,8 +15,8 @@ struct RootView: View {
                 .tabItem { Label("传输", systemImage: "arrow.up.arrow.down") }
             LocalTab()
                 .tabItem { Label("本地", systemImage: "folder") }
-            ShareTab(root: model.downloadsDir)
-                .tabItem { Label("分享", systemImage: "wifi.router") }
+            ServerTab(root: model.downloadsDir)
+                .tabItem { Label("服务", systemImage: "wifi.router") }
         }
     }
 }
@@ -186,7 +186,7 @@ struct ConnectionEditor: View {
     private func test() async {
         testing = true
         testText = nil
-        let client = makeClient(conn)
+        let client = makeRemoteClient(conn)
         defer { client.close() }
         do {
             try await client.connect()

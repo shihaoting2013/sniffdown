@@ -13,11 +13,16 @@ final class NetConn {
     init(host: String, port: UInt16, timeout: TimeInterval = 20) {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
-        tcp.connectionTimeout = timeout
+        tcp.connectionTimeout = Int(timeout)
         let params = NWParameters(tls: nil, tcp: tcp)
         conn = NWConnection(host: NWEndpoint.Host(host),
                             port: NWEndpoint.Port(rawValue: port) ?? 21,
                             using: params)
+    }
+
+    /// 包装一条已经建立的连接（服务端用）
+    init(incoming connection: NWConnection) {
+        self.conn = connection
     }
 
     func start() async throws {
