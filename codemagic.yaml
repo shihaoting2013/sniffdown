@@ -72,6 +72,7 @@ workflows:
       - name: Build libssh2 (iOS arm64)
         script: |
           set -e
+          ls "$WORK/ssl/include/openssl" | head -5
           cd "$WORK"
           curl -sL -o libssh2.tgz https://github.com/libssh2/libssh2/releases/download/libssh2-1.11.1/libssh2-1.11.1.tar.gz
           tar xzf libssh2.tgz
@@ -79,6 +80,9 @@ workflows:
           cmake -B build -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_INSTALL_PREFIX="$WORK/ssh2" \
             -DCRYPTO_BACKEND=OpenSSL -DOPENSSL_ROOT_DIR="$WORK/ssl" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DOPENSSL_INCLUDE_DIR="$WORK/ssl/include" \
+            -DOPENSSL_CRYPTO_LIBRARY="$WORK/ssl/lib/libcrypto.a" \
+            -DOPENSSL_SSL_LIBRARY="$WORK/ssl/lib/libssl.a" \
             -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \
             -DENABLE_ZLIB_COMPRESSION=OFF > /tmp/ssh2-conf.log 2>&1 || (tail -40 /tmp/ssh2-conf.log; exit 1)
           cmake --build build -j6 > /tmp/ssh2-build.log 2>&1 || (tail -60 /tmp/ssh2-build.log; exit 1)
