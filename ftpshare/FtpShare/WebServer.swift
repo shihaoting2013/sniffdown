@@ -559,7 +559,7 @@ final class WebShareServer {
                     return
                 }
                 left -= Int64(data.count)
-                throttle.sleepSync(data.count)
+                self.throttle.sleepSync(data.count)
                 conn.send(content: data, completion: .contentProcessed { err in
                     if err != nil {
                         try? fh.close()

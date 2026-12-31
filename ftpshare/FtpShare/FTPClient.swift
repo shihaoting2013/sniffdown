@@ -3,8 +3,8 @@ import Foundation
 protocol RemoteClient: AnyObject {
     func connect() async throws
     func list(_ path: String) async throws -> [RemoteEntry]
-    func download(_ remote: String, to local: URL, progress: (Int64, Int64) -> Void) async throws
-    func upload(_ local: URL, to remote: String, progress: (Int64, Int64) -> Void) async throws
+    func download(_ remote: String, to local: URL, progress: @escaping (Int64, Int64) -> Void) async throws
+    func upload(_ local: URL, to remote: String, progress: @escaping (Int64, Int64) -> Void) async throws
     func mkdir(_ path: String) async throws
     func delete(_ path: String, isDir: Bool) async throws
     func rename(_ from: String, _ to: String) async throws
@@ -221,7 +221,7 @@ final class FTPClient: RemoteClient {
         return -1
     }
 
-    func download(_ remote: String, to local: URL, progress: (Int64, Int64) -> Void) async throws {
+    func download(_ remote: String, to local: URL, progress: @escaping (Int64, Int64) -> Void) async throws {
         let total = await remoteSize(remote)
         let (h, p) = try await enterPassive()
         let dataConn = NetConn(host: h, port: p, timeout: 30)
@@ -257,7 +257,7 @@ final class FTPClient: RemoteClient {
         }
     }
 
-    func upload(_ local: URL, to remote: String, progress: (Int64, Int64) -> Void) async throws {
+    func upload(_ local: URL, to remote: String, progress: @escaping (Int64, Int64) -> Void) async throws {
         let attrs = try? FileManager.default.attributesOfItem(atPath: local.path)
         let total = (attrs?[.size] as? Int64) ?? 0
         guard let fh = try? FileHandle(forReadingFrom: local) else {

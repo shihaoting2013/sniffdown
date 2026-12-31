@@ -7,7 +7,7 @@ final class Throttle {
     private var next: UInt64 = 0
 
     init(rateKBps: Int) {
-        rate = max(0, rateKBps) * 1024
+        rate = Int64(max(0, rateKBps)) * 1024
     }
 
     var enabled: Bool { rate > 0 }
