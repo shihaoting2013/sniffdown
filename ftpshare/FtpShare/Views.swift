@@ -15,6 +15,8 @@ struct RootView: View {
                 .tabItem { Label("传输", systemImage: "arrow.up.arrow.down") }
             LocalTab()
                 .tabItem { Label("本地", systemImage: "folder") }
+            ShareTab(root: model.downloadsDir)
+                .tabItem { Label("分享", systemImage: "wifi.router") }
         }
     }
 }
