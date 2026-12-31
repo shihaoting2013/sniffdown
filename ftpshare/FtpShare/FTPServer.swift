@@ -377,8 +377,21 @@ final class FTPSession {
 
     // MARK: 数据连接
 
+    private func endDataPhase() {
+        pasvListener?.cancel()
+        pasvListener = nil
+        lock.lock()
+        if let extra = pendingData { extra.cancel() }
+        pendingData = nil
+        lock.unlock()
+    }
+
     private func enterPassive(extended: Bool) async {
         pasvListener?.cancel()
+        lock.lock()
+        if let extra = pendingData { extra.cancel() }
+        pendingData = nil
+        lock.unlock()
         do {
             let listener = try NWListener(using: .tcp, on: .any)
             listener.newConnectionHandler = { [weak self] nwc in
@@ -525,6 +538,7 @@ final class FTPSession {
             await reply(opening)
             try await dc.send(data)
             dc.close()
+            endDataPhase()
             await reply("226 传输完成")
         } catch {
             await reply("425 无法建立数据连接")
@@ -558,8 +572,10 @@ final class FTPSession {
                 try await dc.send(chunk)
             }
             dc.close()
+            endDataPhase()
             await reply("226 传输完成")
         } catch {
+            endDataPhase()
             await reply("426 传输中断")
         }
     }
@@ -602,6 +618,7 @@ final class FTPSession {
                 await self.server.throttle.sleepAsync(chunk.count)
             }
             dc.close()
+            endDataPhase()
             await reply("226 上传完成")
         } catch {
             await reply("426 传输中断")
