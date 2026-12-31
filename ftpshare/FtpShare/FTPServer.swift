@@ -7,6 +7,7 @@ final class FTPServer {
     var password: String?
     var readonly: Bool
     var port: UInt16
+    let throttle: Throttle
 
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "ftp.server", qos: .userInitiated, attributes: .concurrent)
@@ -15,8 +16,9 @@ final class FTPServer {
     var onState: ((Bool, String?) -> Void)?
     var onLog: ((String) -> Void)?
 
-    init(root: URL, port: UInt16, password: String?, readonly: Bool) {
+    init(root: URL, port: UInt16, password: String?, readonly: Bool, rateKBps: Int = 0) {
         self.root = root
+        self.throttle = Throttle(rateKBps: rateKBps)
         self.port = port
         self.password = (password?.isEmpty ?? true) ? nil : password
         self.readonly = readonly
@@ -552,6 +554,7 @@ final class FTPSession {
             while true {
                 let chunk = fh.readData(ofLength: 256 * 1024)
                 if chunk.isEmpty { break }
+                await server.throttle.sleepAsync(chunk.count)
                 try await dc.send(chunk)
             }
             dc.close()
@@ -596,6 +599,7 @@ final class FTPSession {
             await reply("150 准备接收")
             try await dc.readToEnd(timeout: 120) { chunk in
                 try fh.write(contentsOf: chunk)
+                await self.server.throttle.sleepAsync(chunk.count)
             }
             dc.close()
             await reply("226 上传完成")

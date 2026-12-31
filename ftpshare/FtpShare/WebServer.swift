@@ -4,17 +4,19 @@ import Network
 /// 网页文件服务：目录浏览 / 下载（Range）/ 多选打包 zip（流式、zip64）/ 上传 / 增删改名 / 只读
 final class WebShareServer {
     private var listener: NWListener?
-    private let queue = DispatchQueue(label: "web.share", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "web.share", qos: .userInitiated, attributes: .concurrent)
     private let root: URL
     private let password: String?
     private let readonly: Bool
     private let base64Auth: String?
+    private let throttle: Throttle
 
     var onState: ((Bool, String?) -> Void)?
     var onRequest: ((String) -> Void)?
 
-    init(root: URL, port: UInt16, password: String?, readonly: Bool) {
+    init(root: URL, port: UInt16, password: String?, readonly: Bool, rateKBps: Int = 0) {
         self.root = root
+        self.throttle = Throttle(rateKBps: rateKBps)
         self.password = (password?.isEmpty ?? true) ? nil : password
         self.readonly = readonly
         if let p = self.password {
@@ -223,6 +225,7 @@ final class WebShareServer {
             if let data, !data.isEmpty {
                 try? handle.write(contentsOf: data)
                 left -= Int64(data.count)
+                self.throttle.sleepSync(data.count)
             }
             if left <= 0 {
                 try? handle.close()
@@ -556,6 +559,7 @@ final class WebShareServer {
                     return
                 }
                 left -= Int64(data.count)
+                throttle.sleepSync(data.count)
                 conn.send(content: data, completion: .contentProcessed { err in
                     if err != nil {
                         try? fh.close()
@@ -608,7 +612,9 @@ final class WebShareServer {
 
         do { try Self.sendBlocking(conn, Data(head.utf8)) } catch { conn.cancel(); return }
 
+        let limiter = throttle
         let writer = ZipStreamWriter { data in
+            limiter.sleepSync(data.count)
             try Self.sendBlocking(conn, data)
         }
         do {

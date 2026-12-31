@@ -14,8 +14,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.ftpshare
         PRODUCT_NAME: FtpShare
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_FILE: FtpShare/Info.plist
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: FtpShare/FtpShare-Bridging-Header.h

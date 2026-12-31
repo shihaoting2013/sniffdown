@@ -10,6 +10,7 @@ final class ServerModel: ObservableObject {
     @Published var ftpPort: Int = 2121
     @Published var password: String = ""
     @Published var readonly: Bool = false
+    @Published var rateKBps: Int = 0
     @Published var errorText: String?
     @Published var log: [String] = []
 
@@ -28,7 +29,8 @@ final class ServerModel: ObservableObject {
             return
         }
 
-        let webServer = WebShareServer(root: root, port: webValue, password: password, readonly: readonly)
+        let webServer = WebShareServer(root: root, port: webValue, password: password,
+                                       readonly: readonly, rateKBps: rateKBps)
         webServer.onState = { [weak self] ok, err in
             guard let self else { return }
             self.webRunning = ok
@@ -36,7 +38,8 @@ final class ServerModel: ObservableObject {
         }
         webServer.onRequest = { [weak self] line in self?.append(line) }
 
-        let ftpServer = FTPServer(root: root, port: ftpValue, password: password, readonly: readonly)
+        let ftpServer = FTPServer(root: root, port: ftpValue, password: password,
+                                  readonly: readonly, rateKBps: rateKBps)
         ftpServer.onState = { [weak self] ok, err in
             guard let self else { return }
             self.ftpRunning = ok
@@ -171,6 +174,16 @@ struct ServerTab: View {
                     }
                     SecureField("访问密码（网页和 FTP 共用，可留空）", text: $server.password)
                         .disabled(server.running)
+                    HStack {
+                        Text("限速")
+                        Spacer()
+                        TextField("0 = 不限", value: $server.rateKBps, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 100)
+                            .disabled(server.running)
+                        Text("KB/s").font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("只读（禁止上传/删除/改名/新建）", isOn: $server.readonly)
                         .disabled(server.running)
                 }
